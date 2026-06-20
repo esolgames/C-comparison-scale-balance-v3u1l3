@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Comparison Scale Balance</title>
+    <!-- React and Babel -->
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.6/babel.min.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@500;700;900&display=swap');
+        
+        body, html { 
+            font-family: 'Quicksand', sans-serif; 
+            margin: 0; 
+            padding: 0;
+            width: 100vw;
+            height: 100dvh;
+            background-color: #1e293b; /* Dark slate for high contrast */
+            /* Crucial for Mobile UX: Prevents double-tap to zoom */
+            touch-action: manipulation;
+            -webkit-user-select: none;
+            user-select: none;
+            overflow: hidden;
+        }
+
+        /* Animations */
+        .animate-in { animation: fadeIn 0.4s ease-out forwards; }
+        .pop-in { animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        .slide-up { animation: slideUp 0.3s ease-out forwards; }
+        
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes popIn { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Error Shake */
+        .shake { animation: shakeError 0.4s ease-in-out; }
+        @keyframes shakeError {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+
+        /* Success Locking Glow */
+        .locked-glow {
+            filter: drop-shadow(0 0 15px #4ade80);
+            transition: all 0.5s ease;
+        }
+        .locked-glow path, .locked-glow line {
+            stroke: #4ade80 !important;
+            transition: stroke 0.5s ease;
+        }
+
+        /* Interactive Thumb Buttons */
+        .thumb-btn {
+            box-shadow: 0 6px 0 0 #475569;
+            transition: all 0.1s ease;
+        }
+        .thumb-btn:active:not(:disabled) {
+            transform: translateY(6px);
+            box-shadow: 0 0px 0 0 #475569;
+        }
+        .thumb-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        
+        /* Token Snap-in Animation */
+        .token-snap {
+            animation: tokenDrop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+            background-color: #4ade80;
+            color: #14532d;
+            border-color: #22c55e;
+        }
+        @keyframes tokenDrop {
+            0% { transform: scale(1.5) translateY(-20px); opacity: 0; }
+            100% { transform: scale(1) translateY(0); opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div id="root" class="w-full h-full flex flex-col"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        const AudioEngine = {
+            ctx: null,
+            init() {
+                if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+            },
+            playPop() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(800, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1200, this.ctx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.4, this.ctx.currentTime + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.2);
+                osc.start(); osc.stop(this.ctx.currentTime + 0.2);
+            },
+            playError() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(100, this.ctx.currentTime + 0.3);
+                gain.gain.setValueAtTime(0, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.3, this.ctx.currentTime + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.3);
+                osc.start(); osc.stop(this.ctx.currentTime + 0.3);
+            },
+            playSuccessChime() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.type = 'sine';
+                [523.25, 659.25, 783.99, 1046.50].forEach((f, i) => {
+                    osc.frequency.setValueAtTime(f, this.ctx.currentTime + (i * 0.15));
+                });
+                gain.gain.setValueAtTime(0, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.3, this.ctx.currentTime + 0.1);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.6);
+                osc.start(); osc.stop(this.ctx.currentTime + 0.6);
+            },
+            speak(text) {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.rate = 0.85; 
+                    window.speechSynthesis.speak(utterance);
+                }
+            }
+        };
+
+        const LEVELS = [
+            { id: 1, name: "Ling", act1: "painting", icon1: "🎨", act2: "music", icon2: "🎵", answer: "more than", angle: -14 },
+            { id: 2, name: "Sally", act1: "running", icon1: "🏃", act2: "swimming", icon2: "🏊", answer: "as much as", angle: 0 },
+            { id: 3, name: "Alfredo", act1: "cooking", icon1: "🍳", act2: "eating out", icon2: "🍔", answer: "less than", angle: 14 },
+            { id: 4, name: "Marta", act1: "reading", icon1: "📖", act2: "watching TV", icon2: "📺", answer: "more than", angle: -14 }
+        ];
+
+        const DynamicScale = ({ angle, icon1, icon2, isLocked }) => {
+            // Pivot coordinates
+            const cx = 50; 
+            const cy = 30; 
+            const radius = 35; // length of the scale arms
+            
+            // Calculate exact trig positions so the pans hang straight down regardless of tilt
+            const angleRad = angle * (Math.PI / 180);
+            const leftX = cx - radius * Math.cos(angleRad);
+            const leftY = cy - radius * Math.sin(angleRad);
+            const rightX = cx + radius * Math.cos(angleRad);
+            const rightY = cy + radius * Math.sin(angleRad);
+
+            const glowClass = isLocked ? "locked-glow" : "";
+
+            return (
+                <div className={`w-full max-w-sm aspect-video mx-auto relative ${glowClass}`}>
+                    <svg viewBox="0 0 100 80" className="w-full h-full overflow-visible">
+                        {/* Base Stand */}
+                        <path d="M 45 75 L 55 75 L 52 30 L 48 30 Z" fill="#64748b" />
+                        <line x1="40" y1="75" x2="60" y2="75" stroke="#475569" strokeWidth="3" strokeLinecap="round" />
+                        
+                        {/* Central Pivot Pin */}
+                        <circle cx={cx} cy={cy} r="3" fill="#cbd5e1" />
+
+                        {/* Balance Beam */}
+                        <line x1={leftX} y1={leftY} x2={rightX} y2={rightY} stroke="#94a3b8" strokeWidth="4" strokeLinecap="round" />
+
+                        {/* LEFT PAN */}
+                        <g>
+                            {/* Strings */}
+                            <line x1={leftX} y1={leftY} x2={leftX - 10} y2={leftY + 20} stroke="#94a3b8" strokeWidth="0.5" />
+                            <line x1={leftX} y1={leftY} x2={leftX + 10} y2={leftY + 20} stroke="#94a3b8" strokeWidth="0.5" />
+                            {/* Pan Base */}
+                            <path d={`M ${leftX - 12} ${leftY + 20} L ${leftX + 12} ${leftY + 20} L ${leftX + 8} ${leftY + 24} L ${leftX - 8} ${leftY + 24} Z`} fill="#cbd5e1" />
+                            {/* Icon inside pan */}
+                            <text x={leftX} y={leftY + 16} fontSize="12" textAnchor="middle" dominantBaseline="middle">{icon1}</text>
+                        </g>
+
+                        {/* RIGHT PAN */}
+                        <g>
+                            {/* Strings */}
+                            <line x1={rightX} y1={rightY} x2={rightX - 10} y2={rightY + 20} stroke="#94a3b8" strokeWidth="0.5" />
+                            <line x1={rightX} y1={rightY} x2={rightX + 10} y2={rightY + 20} stroke="#94a3b8" strokeWidth="0.5" />
+                            {/* Pan Base */}
+                            <path d={`M ${rightX - 12} ${rightY + 20} L ${rightX + 12} ${rightY + 20} L ${rightX + 8} ${rightY + 24} L ${rightX - 8} ${rightY + 24} Z`} fill="#cbd5e1" />
+                            {/* Icon inside pan */}
+                            <text x={rightX} y={rightY + 16} fontSize="12" textAnchor="middle" dominantBaseline="middle">{icon2}</text>
+                        </g>
+                    </svg>
+                </div>
+            );
+        };
+
+        function App() {
+            const [view, setView] = useState('start');
+            const [levelIdx, setLevelIdx] = useState(0);
+            
+            // Interaction State
+            const [placedAnswer, setPlacedAnswer] = useState(null);
+            const [isLocked, setIsLocked] = useState(false);
+            const [shakeError, setShakeError] = useState(false);
+
+            const initGame = () => {
+                AudioEngine.init();
+                setLevelIdx(0);
+                resetLevelState();
+                setView('play');
+            };
+
+            const resetLevelState = () => {
+                setPlacedAnswer(null);
+                setIsLocked(false);
+                setShakeError(false);
+            };
+
+            const handleTap = (selectedOption) => {
+                if (isLocked) return;
+
+                const currentLevel = LEVELS[levelIdx];
+                
+                if (selectedOption === currentLevel.answer) {
+                    // Correct!
+                    AudioEngine.playSuccessChime();
+                    setPlacedAnswer(selectedOption);
+                    setIsLocked(true);
+                    
+                    const fullSentence = `${currentLevel.name} likes ${currentLevel.act1} ${selectedOption} ${currentLevel.act2}.`;
+                    
+                    setTimeout(() => {
+                        AudioEngine.speak(fullSentence);
+                    }, 500);
+
+                    setTimeout(() => {
+                        if (levelIdx + 1 < LEVELS.length) {
+                            setLevelIdx(l => l + 1);
+                            resetLevelState();
+                        } else {
+                            setView('end');
+                        }
+                    }, 4000); // Wait for speech to finish before advancing
+
+                } else {
+                    // Incorrect
+                    AudioEngine.playError();
+                    setShakeError(true);
+                    setTimeout(() => setShakeError(false), 400);
+                }
+            };
+
+            if (view === 'start') {
+                return (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center animate-in bg-slate-900 text-white">
+                        <div className="w-32 h-32 bg-indigo-600 rounded-3xl flex items-center justify-center mb-6 shadow-2xl rotate-12 pop-in">
+                            <svg className="w-20 h-20 text-white" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3"></path></svg>
+                        </div>
+                        <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight">Scale Balance</h1>
+                        <p className="text-xl text-slate-300 font-bold mb-10 max-w-sm">Look at the scales. Tap the correct words to complete the comparison sentence!</p>
+                        <button 
+                            onClick={initGame}
+                            className="bg-emerald-500 text-white text-3xl font-black px-12 py-5 rounded-full shadow-[0_8px_0_0_#059669] active:shadow-[0_0px_0_0_#059669] active:translate-y-2 transition-all w-full max-w-xs uppercase tracking-widest"
+                        >
+                            PLAY
+                        </button>
+                    </div>
+                );
+            }
+
+            if (view === 'end') {
+                return (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center animate-in bg-emerald-500 text-white">
+                        <div className="text-8xl mb-6 animate-bounce">🏆</div>
+                        <h1 className="text-5xl font-black mb-4">Perfect Balance!</h1>
+                        <p className="text-2xl text-emerald-100 font-bold mb-12">You mastered comparisons.</p>
+                        <button 
+                            onClick={initGame}
+                            className="bg-white text-emerald-600 text-2xl font-black px-10 py-5 rounded-full shadow-[0_8px_0_0_#a7f3d0] active:shadow-[0_0px_0_0_#a7f3d0] active:translate-y-2 transition-all w-full max-w-xs"
+                        >
+                            Play Again
+                        </button>
+                    </div>
+                );
+            }
+
+            const current = LEVELS[levelIdx];
+
+            return (
+                <div className="w-full h-full flex flex-col relative max-w-md mx-auto bg-slate-800 shadow-2xl">
+                    
+                    {/* Header */}
+                    <div className="flex justify-between items-center px-5 py-4 bg-slate-900 text-white shrink-0 z-20 shadow-md">
+                        <div className="font-black tracking-widest text-sm text-indigo-400 uppercase">
+                            Level {levelIdx + 1} of {LEVELS.length}
+                        </div>
+                    </div>
+
+                    {/* Scale Visual Area */}
+                    <div className="shrink-0 p-6 bg-slate-800 border-b-2 border-slate-700 flex flex-col justify-center">
+                        <DynamicScale 
+                            angle={current.angle} 
+                            icon1={current.icon1} 
+                            icon2={current.icon2} 
+                            isLocked={isLocked}
+                        />
+                    </div>
+
+                    {/* Sentence Track */}
+                    <div className="flex-1 flex flex-col items-center justify-center p-6 bg-slate-100 relative">
+                        <div className="text-center w-full max-w-sm">
+                            <p className="text-2xl md:text-3xl font-bold text-slate-700 leading-relaxed">
+                                {current.name} likes {current.act1}
+                                <br />
+                                
+                                {/* The Blank Slot */}
+                                <span className={`inline-block min-w-[160px] h-12 mx-2 border-b-4 align-middle relative
+                                    ${placedAnswer ? 'border-transparent' : 'border-slate-400'}
+                                    ${shakeError ? 'shake border-rose-500' : ''}
+                                `}>
+                                    {placedAnswer && (
+                                        <span className="absolute inset-0 flex items-center justify-center rounded-lg font-black text-xl token-snap px-4 whitespace-nowrap">
+                                            {placedAnswer}
+                                        </span>
+                                    )}
+                                </span>
+                                
+                                <br/>
+                                {current.act2}.
+                            </p>
+                        </div>
+                    </div>
+
+                    {/* Thumb Zone Controls */}
+                    <div className="shrink-0 p-5 pb-8 bg-slate-200 border-t-4 border-slate-300 grid grid-cols-1 gap-4 z-10">
+                        {['more than', 'less than', 'as much as'].map((option) => (
+                            <button
+                                key={option}
+                                onClick={() => handleTap(option)}
+                                disabled={isLocked}
+                                className="thumb-btn bg-white text-slate-800 font-black text-2xl py-4 rounded-2xl border-2 border-slate-300 flex items-center justify-center"
+                            >
+                                {option}
+                            </button>
+                        ))}
+                    </div>
+
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
